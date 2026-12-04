@@ -12,7 +12,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: chapard-apk-${{ github.workflow }}-${{ github.ref }}
+  group: chapard-apk-${ github.workflow }-${ github.ref }
   cancel-in-progress: true
 
 jobs:
@@ -42,7 +42,7 @@ jobs:
               raise SystemExit('No fixed project ZIP was found in the repository root.')
 
           def version_key(path):
-              return tuple(int(x) for x in re.findall(r'\\d+', path.stem))
+              return tuple(int(x) for x in re.findall(r'\d+', path.stem))
 
           newest = max(candidates, key=lambda p: (version_key(p), p.name.lower()))
           target = root / '_chapard_source'
@@ -65,24 +65,23 @@ jobs:
           if not app_gradle.is_file():
               raise SystemExit('The selected project has no app/build.gradle(.kts).')
 
-          # Android SDK API 37 is not available in the stable SDK repository.
-          # Build against the published API 36 platform instead.
+          # The repository does not publish Android API 37 yet; use stable API 36.
           build_text = app_gradle.read_text(encoding='utf-8')
           build_text, changed = re.subn(
-              r'compileSdk\\s*=\\s*37\\b',
+              r'compileSdk\s*=\s*37\b',
               'compileSdk = 36',
               build_text,
               count=1
           )
           if changed:
               app_gradle.write_text(build_text, encoding='utf-8')
-              print('Adjusted compileSdk from 37 to the available stable API 36.')
-          elif not re.search(r'compileSdk\\s*=\\s*36\\b', build_text):
+              print('Adjusted compileSdk from 37 to API 36 for this CI build.')
+          elif not re.search(r'compileSdk\s*=\s*36\b', build_text):
               raise SystemExit('Could not verify or adjust compileSdk to API 36.')
 
           with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as out:
-              out.write(f'project_dir={project_dir}\\n')
-              out.write(f'zip_name={newest.name}\\n')
+              out.write(f'project_dir={project_dir}\n')
+              out.write(f'zip_name={newest.name}\n')
           print(f'Selected ZIP: {newest.name}')
           print(f'Gradle project: {project_dir}')
           PY
@@ -98,9 +97,9 @@ jobs:
 
       - name: Install Android SDK 36
         run: |
-          sdkmanager --install \\
-            "platform-tools" \\
-            "platforms;android-36" \\
+          sdkmanager --install \
+            "platform-tools" \
+            "platforms;android-36" \
             "build-tools;36.0.0"
           yes | sdkmanager --licenses >/dev/null
 
@@ -111,7 +110,7 @@ jobs:
           cache-provider: basic
 
       - name: Verify project configuration
-        working-directory: ${{ steps.source.outputs.project_dir }}
+        working-directory: ${ steps.source.outputs.project_dir }
         run: |
           test -f settings.gradle.kts -o -f settings.gradle
           test -f app/build.gradle.kts -o -f app/build.gradle
@@ -120,17 +119,17 @@ jobs:
           gradle --version
 
       - name: Run unit tests
-        working-directory: ${{ steps.source.outputs.project_dir }}
+        working-directory: ${ steps.source.outputs.project_dir }
         run: gradle --no-daemon --stacktrace :app:testDebugUnitTest
 
       - name: Build debug APK
-        working-directory: ${{ steps.source.outputs.project_dir }}
+        working-directory: ${ steps.source.outputs.project_dir }
         run: gradle --no-daemon --stacktrace :app:assembleDebug
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v7
         with:
-          name: CHAPARD-debug-${{ github.run_number }}
-          path: ${{ steps.source.outputs.project_dir }}/app/build/outputs/apk/debug/app-debug.apk
+          name: CHAPARD-debug-${ github.run_number }
+          path: ${ steps.source.outputs.project_dir }/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
