@@ -70,6 +70,28 @@ jobs:
           if not re.search(r'compileSdk\s*[=( ]\s*37\b', build_text):
               raise SystemExit('Expected compileSdk 37 in the selected Android project.')
 
+          # Exclude a license resource duplicated by Netty's platform-specific QUIC jars.
+          marker = 'CHAPARD_NETTY_LICENSE_RESOURCE_FIX'
+          if marker not in build_text:
+              if app_gradle.suffix == '.kts':
+                  build_text += (
+                      '\n\n// ' + marker + '\n'
+                      + 'android {\n'
+                      + '    packaging {\n'
+                      + '        resources {\n'
+                      + '            excludes += "/META-INF/license/LICENSE.jbzip2.txt"\n'
+                      + '        }\n'
+                      + '    }\n'
+                      + '}\n'
+                  )
+              else:
+                  build_text += (
+                      '\n\n// ' + marker + '\n'
+                      + 'android { packaging { resources { excludes += ["META-INF/license/LICENSE.jbzip2.txt"] } } }\n'
+                  )
+              app_gradle.write_text(build_text, encoding='utf-8')
+              print(f'Applied {marker} to {app_gradle}')
+
           with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as out:
               out.write(f'project_dir={project_dir}\n')
               out.write(f'zip_name={newest.name}\n')
