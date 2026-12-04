@@ -12,7 +12,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: chapard-apk-${ github.workflow }-${ github.ref }
+  group: chapard-apk-${{ github.workflow }}
   cancel-in-progress: true
 
 jobs:
@@ -110,7 +110,7 @@ jobs:
           cache-provider: basic
 
       - name: Verify project configuration
-        working-directory: ${ steps.source.outputs.project_dir }
+        working-directory: ${{ steps.source.outputs.project_dir }}
         run: |
           test -f settings.gradle.kts -o -f settings.gradle
           test -f app/build.gradle.kts -o -f app/build.gradle
@@ -119,17 +119,17 @@ jobs:
           gradle --version
 
       - name: Run unit tests
-        working-directory: ${ steps.source.outputs.project_dir }
+        working-directory: ${{ steps.source.outputs.project_dir }}
         run: gradle --no-daemon --stacktrace :app:testDebugUnitTest
 
       - name: Build debug APK
-        working-directory: ${ steps.source.outputs.project_dir }
+        working-directory: ${{ steps.source.outputs.project_dir }}
         run: gradle --no-daemon --stacktrace :app:assembleDebug
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v7
         with:
-          name: CHAPARD-debug-${ github.run_number }
-          path: ${ steps.source.outputs.project_dir }/app/build/outputs/apk/debug/app-debug.apk
+          name: CHAPARD-debug-${{ github.run_number }}
+          path: ${{ steps.source.outputs.project_dir }}/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
