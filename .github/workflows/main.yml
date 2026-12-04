@@ -17,17 +17,15 @@ concurrency:
 
 jobs:
   build-apk:
-    name: Extract latest ZIP, test and build APK
+    name: Extract project, test and build APK
     runs-on: ubuntu-latest
     timeout-minutes: 60
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
 
-      - name: Select and extract newest project ZIP
+      - name: Select and extract newest fixed project ZIP
         id: source
         shell: bash
         run: |
@@ -36,29 +34,56 @@ jobs:
           from pathlib import Path
 
           root = Path.cwd()
-          candidates = [p for p in root.glob('*.zip') if p.is_file()]
+          candidates = [
+              p for p in root.glob('*.zip')
+              if p.is_file() and 'fixed' in p.stem.lower()
+          ]
           if not candidates:
-              raise SystemExit('No project ZIP file was found in the repository root.')
+              raise SystemExit('No fixed project ZIP was found in the repository root.')
 
           def version_key(path):
-              # Numeric tokens make rc-v3 sort after rc-v2 and 1.10 sort after 1.9.
-              return tuple(int(x) for x in re.findall(r'\d+', path.stem))
+              return tuple(int(x) for x in re.findall(r'\\d+', path.stem))
 
-          newest = max(candidates, key=lambda p: (p.stat().st_mtime_ns, version_key(p), p.name.lower()))
+          newest = max(candidates, key=lambda p: (version_key(p), p.name.lower()))
           target = root / '_chapard_source'
           target.mkdir(exist_ok=True)
           with zipfile.ZipFile(newest) as archive:
               archive.extractall(target)
 
-          projects = [p for p in target.rglob('settings.gradle.kts') if p.is_file()]
-          projects += [p for p in target.rglob('settings.gradle') if p.is_file()]
+          projects = sorted(
+              [p for p in target.rglob('settings.gradle.kts') if p.is_file()] +
+              [p for p in target.rglob('settings.gradle') if p.is_file()],
+              key=lambda p: (len(p.parts), str(p))
+          )
           if not projects:
               raise SystemExit(f'No Gradle project found inside {newest.name}.')
+
           project_dir = projects[0].parent
+          app_gradle = project_dir / 'app' / 'build.gradle.kts'
+          if not app_gradle.is_file():
+              app_gradle = project_dir / 'app' / 'build.gradle'
+          if not app_gradle.is_file():
+              raise SystemExit('The selected project has no app/build.gradle(.kts).')
+
+          # Android SDK API 37 is not available in the stable SDK repository.
+          # Build against the published API 36 platform instead.
+          build_text = app_gradle.read_text(encoding='utf-8')
+          build_text, changed = re.subn(
+              r'compileSdk\\s*=\\s*37\\b',
+              'compileSdk = 36',
+              build_text,
+              count=1
+          )
+          if changed:
+              app_gradle.write_text(build_text, encoding='utf-8')
+              print('Adjusted compileSdk from 37 to the available stable API 36.')
+          elif not re.search(r'compileSdk\\s*=\\s*36\\b', build_text):
+              raise SystemExit('Could not verify or adjust compileSdk to API 36.')
+
           with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as out:
-              out.write(f'project_dir={project_dir}\n')
-              out.write(f'zip_name={newest.name}\n')
-          print(f'Selected: {newest.name}')
+              out.write(f'project_dir={project_dir}\\n')
+              out.write(f'zip_name={newest.name}\\n')
+          print(f'Selected ZIP: {newest.name}')
           print(f'Gradle project: {project_dir}')
           PY
 
@@ -67,17 +92,16 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-          cache: gradle
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4
 
-      - name: Install Android SDK 37
+      - name: Install Android SDK 36
         run: |
-          sdkmanager --install \
-            "platform-tools" \
-            "platforms;android-37" \
-            "build-tools;37.0.0"
+          sdkmanager --install \\
+            "platform-tools" \\
+            "platforms;android-36" \\
+            "build-tools;36.0.0"
           yes | sdkmanager --licenses >/dev/null
 
       - name: Set up Gradle
@@ -86,19 +110,14 @@ jobs:
           gradle-version: '9.7.0'
           cache-provider: basic
 
-      - name: Print build environment
-        run: |
-          java --version
-          gradle --version
-          echo "Source ZIP: ${{ steps.source.outputs.zip_name }}"
-          echo "Project directory: ${{ steps.source.outputs.project_dir }}"
-
       - name: Verify project configuration
         working-directory: ${{ steps.source.outputs.project_dir }}
         run: |
           test -f settings.gradle.kts -o -f settings.gradle
           test -f app/build.gradle.kts -o -f app/build.gradle
-          grep -R "compileSdk *= *37" app/build.gradle.kts app/build.gradle 2>/dev/null || true
+          grep -n "compileSdk" app/build.gradle.kts app/build.gradle 2>/dev/null || true
+          java --version
+          gradle --version
 
       - name: Run unit tests
         working-directory: ${{ steps.source.outputs.project_dir }}
